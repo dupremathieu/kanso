@@ -15,6 +15,8 @@ pub struct GitHub;
 const TIMEOUT: Duration = Duration::from_secs(30);
 const MAX_OUTPUT: u64 = 4 * 1024 * 1024;
 const MAX_PAGES: usize = 3;
+const NO_REVIEWER: &str = "no_reviewer";
+const OTHER_REVIEWERS: &str = "other_reviewers";
 
 #[derive(Deserialize)]
 struct User {
@@ -37,6 +39,13 @@ struct Item {
     draft: Option<bool>,
     merged_at: Option<String>,
     requested_reviewers: Option<Vec<User>>,
+    requested_teams: Option<Vec<serde::de::IgnoredAny>>,
+}
+
+#[derive(Clone, Copy)]
+struct ReviewFilters {
+    no_reviewer: bool,
+    other_reviewers: bool,
 }
 
 fn username(value: &str) -> bool {
@@ -151,6 +160,7 @@ fn candidate(
     category: &str,
     me: &str,
     selected: &str,
+    review: ReviewFilters,
 ) -> Result<Option<Candidate>, ProviderError> {
     if item.node_id.is_empty() || item.number == 0 {
         return Err(ProviderError);
@@ -183,14 +193,19 @@ fn candidate(
                         .any(|u| u.kind == "User" && u.login.eq_ignore_ascii_case(selected)))
         }
         "review" => {
-            !item.draft.ok_or(ProviderError)?
-                && item.merged_at.is_none()
-                && !author.eq_ignore_ascii_case(me)
-                && item
-                    .requested_reviewers
-                    .ok_or(ProviderError)?
-                    .iter()
-                    .any(|u| u.kind == "User" && u.login.eq_ignore_ascii_case(selected))
+            if item.draft.ok_or(ProviderError)?
+                || item.merged_at.is_some()
+                || author.eq_ignore_ascii_case(me)
+            {
+                return Ok(None);
+            }
+            let reviewers = item.requested_reviewers.ok_or(ProviderError)?;
+            reviewers.iter().any(|u| {
+                u.kind == "User"
+                    && (review.other_reviewers || u.login.eq_ignore_ascii_case(selected))
+            }) || (review.no_reviewer
+                && reviewers.is_empty()
+                && item.requested_teams.is_some_and(|teams| teams.is_empty()))
         }
         "follow" => {
             let _ = item.draft.ok_or(ProviderError)?;
@@ -264,10 +279,17 @@ impl Provider for GitHub {
             id: "github".into(),
             name: "GitHub".into(),
             sources: vec![],
-            filters: vec![Filter {
-                id: "user".into(),
-                label: "GitHub username".into(),
-            }],
+            filters: [
+                ("user", "GitHub username"),
+                (NO_REVIEWER, "No reviewer requested"),
+                (OTHER_REVIEWERS, "Review requested from others"),
+            ]
+            .into_iter()
+            .map(|(id, label)| Filter {
+                id: id.into(),
+                label: label.into(),
+            })
+            .collect(),
         }
     }
 
@@ -321,7 +343,13 @@ fn fetch(
     let (repository, category) = source.split_once('|').ok_or(ProviderError)?;
     if !valid_repository(repository)
         || !matches!(category, "issues" | "review" | "follow")
-        || filters.keys().any(|k| k != "user")
+        || filters.iter().any(|(key, value)| match key.as_str() {
+            "user" => false,
+            NO_REVIEWER | OTHER_REVIEWERS => {
+                category != "review" || !matches!(value.as_str(), "true" | "false")
+            }
+            _ => true,
+        })
     {
         return Err(ProviderError);
     }
@@ -341,6 +369,14 @@ fn fetch(
     {
         return Err(ProviderError);
     }
+    let review = ReviewFilters {
+        no_reviewer: filters
+            .get(NO_REVIEWER)
+            .is_some_and(|value| value == "true"),
+        other_reviewers: filters
+            .get(OTHER_REVIEWERS)
+            .is_some_and(|value| value == "true"),
+    };
     let mut result = Vec::new();
     for page in 1..=MAX_PAGES {
         let endpoint = format!(
@@ -357,7 +393,8 @@ fn fetch(
         }
         let done = items.len() < 100;
         for item in items {
-            if let Some(item) = candidate(item, repository, category, &me.login, selected)? {
+            if let Some(item) = candidate(item, repository, category, &me.login, selected, review)?
+            {
                 result.push(item);
             }
         }
@@ -380,7 +417,7 @@ mod tests {
         json!({"login":name,"type":"User"})
     }
     fn item(id: &str, author: &str) -> Value {
-        json!({"node_id":id,"number":42,"title":"<img onerror=alert(1)>","body":"**body**", "state":"open", "user":user(author), "assignees":[user("me")], "draft":false, "merged_at":null, "requested_reviewers":[user("me")]})
+        json!({"node_id":id,"number":42,"title":"<img onerror=alert(1)>","body":"**body**", "state":"open", "user":user(author), "assignees":[user("me")], "draft":false, "merged_at":null, "requested_reviewers":[user("me")], "requested_teams":[]})
     }
     fn preview(
         category: &str,
@@ -437,6 +474,10 @@ mod tests {
         merged["merged_at"] = json!("2026-01-01");
         let mut someone = item("someone", "other");
         someone["requested_reviewers"] = json!([user("alice")]);
+        let mut nobody = item("nobody", "other");
+        nobody["requested_reviewers"] = json!([]);
+        let mut mixed = item("mixed", "other");
+        mixed["requested_reviewers"] = json!([user("ME"), user("alice")]);
         let mut own_for_alice = item("own-for-alice", "me");
         own_for_alice["requested_reviewers"] = json!([user("alice")]);
         let items = vec![
@@ -447,6 +488,8 @@ mod tests {
             closed,
             merged,
             someone,
+            nobody,
+            mixed,
             own_for_alice,
         ];
         let result = preview("review", HashMap::new(), items.clone()).unwrap();
@@ -455,13 +498,13 @@ mod tests {
                 .iter()
                 .map(|i| i.identity.as_str())
                 .collect::<Vec<_>>(),
-            ["yes"]
+            ["yes", "mixed"]
         );
         assert_eq!(result[0].title, "Review PR #42 - <img onerror=alert(1)>");
         let result = preview(
             "review",
             HashMap::from([("user".into(), "alice".into())]),
-            items,
+            items.clone(),
         )
         .unwrap();
         assert_eq!(
@@ -469,8 +512,29 @@ mod tests {
                 .iter()
                 .map(|item| item.identity.as_str())
                 .collect::<Vec<_>>(),
-            ["someone"]
+            ["someone", "mixed"]
         );
+        for (options, expected) in [
+            (vec![NO_REVIEWER], vec!["yes", "nobody", "mixed"]),
+            (vec![OTHER_REVIEWERS], vec!["yes", "someone", "mixed"]),
+            (
+                vec![NO_REVIEWER, OTHER_REVIEWERS],
+                vec!["yes", "someone", "nobody", "mixed"],
+            ),
+        ] {
+            let filters = options
+                .into_iter()
+                .map(|option| (option.into(), "true".into()))
+                .collect();
+            let result = preview("review", filters, items.clone()).unwrap();
+            assert_eq!(
+                result
+                    .iter()
+                    .map(|item| item.identity.as_str())
+                    .collect::<Vec<_>>(),
+                expected
+            );
+        }
     }
     #[test]
     fn follow_includes_drafts_and_stable_identity_crosses_categories() {
@@ -565,6 +629,14 @@ mod tests {
             vec![]
         )
         .is_err());
+        for option in [NO_REVIEWER, OTHER_REVIEWERS] {
+            for category in ["issues", "follow"] {
+                let filters = HashMap::from([(option.into(), "true".into())]);
+                assert!(preview(category, filters, vec![]).is_err());
+            }
+            let filters = HashMap::from([(option.into(), "invalid".into())]);
+            assert!(preview("review", filters, vec![]).is_err());
+        }
     }
     #[test]
     fn oversized_items_are_rejected_individually_and_missing_assignees_fail_closed() {

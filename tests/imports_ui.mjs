@@ -147,7 +147,11 @@ assert.deepEqual(find(region, (n) => n["aria-label"] === "Redmine project").chil
 providers = [{ id: "github", name: "GitHub", sources: [
   { id: "owner/repo|issues", name: "owner/repo — Issues" },
   { id: "owner/repo|review", name: "owner/repo — PRs to review" }
-], filters: [{ id: "user", label: "GitHub username" }] }];
+], filters: [
+  { id: "user", label: "GitHub username" },
+  { id: "no_reviewer", label: "No reviewer requested" },
+  { id: "other_reviewers", label: "Review requested from others" }
+] }];
 providersByProject = { project: providers, project2: [{ id: "github", name: "GitHub", sources: [
   { id: "other/repo|follow", name: "other/repo — PRs to follow" }
 ], filters: [{ id: "user", label: "GitHub username" }] }] };
@@ -173,6 +177,28 @@ all.checked = false; await all.fire("change");
 const ghUser = find(region, (n) => n["aria-label"] === "GitHub username");
 assert.equal(ghUser.disabled, false);
 ghUser.value = "alice"; await ghUser.fire("input");
+await ghPreview.fire("click");
+assert.deepEqual(calls.at(-1).payload.filters, { user: "alice" });
+const noReviewer = find(region, (n) => n["aria-label"] === "No reviewer requested");
+const otherReviewers = find(region, (n) => n["aria-label"] === "Review requested from others");
+assert.equal(noReviewer.parent.parent.hidden, true);
+ghCategory.value = "review"; await ghCategory.fire("change");
+assert.equal(noReviewer.parent.parent.hidden, false);
+assert.equal(noReviewer.checked, false);
+assert.equal(otherReviewers.checked, false);
+await ghPreview.fire("click");
+assert.deepEqual(calls.at(-1).payload.filters, { user: "alice" });
+noReviewer.checked = true; await noReviewer.fire("change");
+assert.equal(find(region, (n) => n.textContent === "Import selected"), undefined);
+await ghPreview.fire("click");
+assert.deepEqual(calls.at(-1).payload.filters, { user: "alice", no_reviewer: "true" });
+otherReviewers.checked = true; await otherReviewers.fire("change");
+await ghPreview.fire("click");
+assert.deepEqual(calls.at(-1).payload.filters, { user: "alice", no_reviewer: "true", other_reviewers: "true" });
+ghCategory.value = "issues"; await ghCategory.fire("change");
+assert.equal(noReviewer.parent.parent.hidden, true);
+assert.equal(noReviewer.checked, false);
+assert.equal(otherReviewers.checked, false);
 await ghPreview.fire("click");
 assert.deepEqual(calls.at(-1).payload.filters, { user: "alice" });
 let releaseSwitch;

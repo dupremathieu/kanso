@@ -1,4 +1,4 @@
-// Optional real-browser check for the GitHub import title prefix. Build
+// Optional real-browser check for GitHub import title prefixes and review filters. Build
 // target/debug/kanso first and set PLAYWRIGHT_MODULE if Playwright is not
 // installed locally. It uses a private fake gh and synthetic data only; it
 // never runs the installed gh or reads real credential files.
@@ -38,7 +38,22 @@ const review = {
   pull_request: { url: "https://api.github.com/repos/fixture/repository/pulls/1547" },
   draft: false,
   merged_at: null,
-  requested_reviewers: [user]
+  requested_reviewers: [user],
+  requested_teams: []
+};
+const noReviewer = {
+  ...review,
+  node_id: "fixture-pr-1548",
+  number: 1548,
+  title: "Handle empty search results",
+  requested_reviewers: []
+};
+const otherReviewer = {
+  ...review,
+  node_id: "fixture-pr-1549",
+  number: 1549,
+  title: "Fix pagination in the activity feed",
+  requested_reviewers: [{ login: "octocat", type: "User" }]
 };
 const follow = {
   node_id: "fixture-pr-4756",
@@ -56,7 +71,7 @@ const follow = {
 const fake = join(bin, "gh");
 await writeFile(join(bin, "user.json"), JSON.stringify(user));
 await writeFile(join(bin, "issues.json"), JSON.stringify([issue]));
-await writeFile(join(bin, "pulls.json"), JSON.stringify([review, follow]));
+await writeFile(join(bin, "pulls.json"), JSON.stringify([review, noReviewer, otherReviewer, follow]));
 await writeFile(fake, `#!/bin/sh
 endpoint=""
 for arg in "$@"; do endpoint="$arg"; done
@@ -118,7 +133,7 @@ try {
 
   const created = await page.request.post(`${origin}/api/projects`, {
     headers: { Origin: origin },
-    data: { key: "GHI", name: "GitHub import prefix verification" }
+    data: { key: "GHI", name: "GitHub import demo" }
   });
   assert.equal(created.status(), 201);
   const project = await created.json();
@@ -149,9 +164,20 @@ try {
   };
   const screenshots = process.env.KANSO_GITHUB_IMPORT_SCREENSHOTS;
   if (screenshots) await mkdir(resolve(screenshots), { recursive: true });
+  const noReviewerOption = page.getByRole("checkbox", { name: "No reviewer requested", exact: true });
+  const otherReviewerOption = page.getByRole("checkbox", { name: "Review requested from others", exact: true });
+  const extraTitles = [noReviewer, otherReviewer].map(item => `Review PR #${item.number} - ${item.title}`);
+  const extraChoices = extraTitles.map(title => page.getByRole("checkbox", { name: `Select ${title}`, exact: true }));
 
   for (const [name, title] of Object.entries(expected)) {
     await category.selectOption(name);
+    if (name === "review") {
+      assert.equal(await noReviewerOption.isChecked(), false);
+      assert.equal(await otherReviewerOption.isChecked(), false);
+    } else {
+      assert.equal(await noReviewerOption.isVisible(), false);
+      assert.equal(await otherReviewerOption.isVisible(), false);
+    }
     assert.equal(await preview.isEnabled(), true);
     await preview.click();
     await page.getByRole("heading", { name: "Preview", exact: true }).waitFor();
@@ -163,13 +189,44 @@ try {
         await page.screenshot({ path: join(resolve(screenshots), "preview-desktop.png"), fullPage: true });
       }
     }
+    if (name === "review") {
+      const [noReviewerChoice, otherReviewerChoice] = extraChoices;
+      assert.equal(await noReviewerChoice.count(), 0);
+      assert.equal(await otherReviewerChoice.count(), 0);
+
+      await noReviewerOption.check();
+      assert.equal(await choice.count(), 0, "changing a checkbox invalidates the preview");
+      await preview.click();
+      await noReviewerChoice.waitFor();
+      assert.equal(await otherReviewerChoice.count(), 0);
+
+      await noReviewerOption.uncheck();
+      await otherReviewerOption.check();
+      await preview.click();
+      await otherReviewerChoice.waitFor();
+      assert.equal(await noReviewerChoice.count(), 0);
+
+      await noReviewerOption.check();
+      await preview.click();
+      await noReviewerChoice.waitFor();
+      await otherReviewerChoice.waitFor();
+      if (screenshots) {
+        const viewport = page.viewportSize();
+        await page.setViewportSize({ ...viewport, height: 1180 });
+        await page.screenshot({ path: join(resolve(screenshots), "review-filters.png"), fullPage: true });
+        await page.setViewportSize(viewport);
+      }
+      for (const extraChoice of extraChoices) await extraChoice.check();
+    }
     await choice.check();
     await page.getByRole("button", { name: "Import selected", exact: true }).click();
-    await page.getByRole("status").locator("p").filter({ hasText: `${title}: created` }).waitFor();
+    for (const importedTitle of name === "review" ? [title, ...extraTitles] : [title]) {
+      await page.getByRole("status").locator("p").filter({ hasText: `${importedTitle}: created` }).waitFor();
+    }
   }
 
   await page.goto(`${origin}/p/GHI`);
-  for (const title of Object.values(expected)) {
+  for (const title of [...Object.values(expected), ...extraTitles]) {
     await page.getByText(title, { exact: true }).waitFor();
   }
   await page.evaluate(() => new Promise(requestAnimationFrame));
@@ -182,7 +239,7 @@ try {
     await page.screenshot({ path: join(resolve(screenshots), "board-mobile.png"), fullPage: true });
   }
   assert.deepEqual(errors, []);
-  console.log("GitHub import prefix browser verification passed (issues, review, follow, desktop/mobile).");
+  console.log("GitHub import browser verification passed (issues, review filters, follow, desktop/mobile).");
 } finally {
   if (browser) await browser.close();
   if (!serverError && server.exitCode === null && server.signalCode === null) {
