@@ -7,7 +7,7 @@ import { t } from "./i18n/index.js?v={{VERSION}}";
 import { el, icon, isOverdue, formatDue } from "./dom.js?v={{VERSION}}";
 
 export const STATUSES = ["backlog", "todo", "in_progress", "in_review", "blocker", "done", "dropped"];
-const ACTIVE_STATUSES = ["in_progress", "in_review", "blocker"];
+const ACTIVE_STATUSES = ["todo", "in_progress", "in_review", "blocker"];
 
 const DRAG_THRESHOLD = 5;
 const TOUCH_LONG_PRESS = 250;

@@ -7,6 +7,7 @@ step. Run the automated checks first:
 cargo fmt --check
 cargo clippy --all-targets --locked -- -D warnings
 cargo test --locked
+node tests/board_ui.mjs
 node tests/imports_ui.mjs
 node tests/pairing_ui.mjs
 ```
@@ -209,8 +210,9 @@ On one card, verify in order:
 ## 8. Global view and settings
 
 1. Create a second project and a few cards. Open **Global**: cards are grouped
-   by project, then by the six fixed columns. By default only In progress, In
-   review and Blocker are shown; tick **Show all columns** to see everything.
+   by project, then by the six non-dropped columns. By default To do, In progress,
+   In review and Blocker are shown; tick **Show all columns** to also see Backlog
+   and Done. Dropped remains hidden.
 2. Search filters cards by reference, title, label and claim name. The search
    works in both project and global views.
 3. **Settings → Projects**: create, edit (`PATCH` persists all agent fields),

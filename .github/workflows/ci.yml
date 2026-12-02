@@ -25,6 +25,8 @@ jobs:
         run: cargo clippy --locked --all-targets -- -D warnings
       - name: Test
         run: cargo test --locked
+      - name: Board UI workflow
+        run: node tests/board_ui.mjs
       - name: Import UI workflow
         run: node tests/imports_ui.mjs
       - name: Pairing UI workflow
