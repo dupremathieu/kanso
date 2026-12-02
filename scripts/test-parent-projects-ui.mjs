@@ -81,7 +81,8 @@ try {
     ["WEB", "backlog", "Use legacy signup form"],
     ["DOCS", "backlog", "Translate release guide"],
     ["DOCS", "blocker", "Confirm migration details"],
-    ["OTHER", "todo", "Unrelated card"]
+    ["OTHER", "todo", "Unrelated card"],
+    ["OTHER", "backlog", "Unrelated backlog card"]
   ];
   for (const [project_key, status, title] of cards) {
     const response = await page.request.post(`${base}/api/tasks`, {
@@ -172,9 +173,10 @@ try {
   await scope.waitFor({ state: "hidden" });
   assert.equal(await page.locator(".column").count(), 7);
   await page.getByRole("button", { name: "Global", exact: true }).click();
-  await page.getByText("Unrelated card").waitFor({ state: "hidden" });
+  await page.getByText("Unrelated card", { exact: true }).waitFor();
+  await page.getByText("Unrelated backlog card").waitFor({ state: "hidden" });
   await page.getByRole("checkbox", { name: "Show all columns" }).check();
-  await page.getByText("Unrelated card").waitFor();
+  await page.getByText("Unrelated backlog card").waitFor();
   assert.equal(await page.locator('.column[data-status="dropped"]').count(), 0);
   console.log("Parent project browser check passed.");
 } finally {
