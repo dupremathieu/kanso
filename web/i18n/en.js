@@ -95,6 +95,8 @@ export const messages = {
   "github.usernameHint": "Leave blank for the server's GitHub account",
   "github.allAssignees": "All assignees",
   "github.allAssigneesHint": "All issue assignees (ignore username)",
+  "github.noReviewer": "No reviewer requested",
+  "github.otherReviewers": "Review requested from others",
   "secret.title": "One-time secret handoff",
   "secret.replyWarning": "Never put credentials in the ordinary reply or comments.",
   "secret.guidance": "Only enter the requested value here. It stays temporarily in server memory, not in task history. The requesting command can expose it; use a trusted command and secure connection.",

@@ -88,6 +88,8 @@ export async function renderImports(region, projects, current, navigate) {
   let filters = [];
   let allAssignees = null;
   let allLabel = null;
+  let reviewOptions = [];
+  let reviewFields = null;
   let discovering = false;
   let discoveryVersion = 0;
   let redmine = null;
@@ -112,16 +114,25 @@ export async function renderImports(region, projects, current, navigate) {
       el("option", { value: "", text: t("imports.selectSource") }),
       ...(github ? repositories.map((name) => el("option", { value: name, text: name })) : sources.map((sourceInfo) => el("option", { value: sourceInfo.id, text: sourceInfo.name })))
     );
-    filters = (selected?.filters || []).map((filter) => ({
+    filters = (selected?.filters || []).filter((filter) => !github || filter.id === "user").map((filter) => ({
       id: filter.id,
       label: github ? t("github.username") : filter.label,
       input: el("input", { class: "input", type: "text", "aria-label": github ? t("github.username") : filter.label, placeholder: github ? t("github.usernameHint") : "", onInput: invalidate })
     }));
     allAssignees = github ? el("input", { type: "checkbox", "aria-label": t("github.allAssignees"), onChange: () => { if (filters[0]) filters[0].input.disabled = allAssignees.checked; invalidate(); } }) : null;
     allLabel = github ? el("label", { class: "field-hint", hidden: true }, [allAssignees, ` ${t("github.allAssigneesHint")}`]) : null;
+    reviewOptions = github ? [
+      { id: "no_reviewer", label: t("github.noReviewer") },
+      { id: "other_reviewers", label: t("github.otherReviewers") }
+    ].map(({ id, label }) => ({
+      id, label, input: el("input", { type: "checkbox", "aria-label": label, onChange: invalidate })
+    })) : [];
+    reviewFields = github ? el("div", { class: "field", hidden: true }, reviewOptions.map(({ input, label }) =>
+      el("label", { class: "field-hint" }, [input, ` ${label}`])
+    )) : null;
     filtersBox.replaceChildren(...filters.map((filter) => el("label", { class: "field" }, [
       el("span", { class: "field-label", text: filter.label }), filter.input
-    ])), ...(allLabel ? [allLabel] : []));
+    ])), ...[allLabel, reviewFields].filter(Boolean));
     if (provider.value === "redmine") {
       redmine = redmineImportControls(invalidate);
       filtersBox.replaceChildren(redmine.root);
@@ -140,8 +151,21 @@ export async function renderImports(region, projects, current, navigate) {
   function categoryChanged() {
     if (allLabel) allLabel.hidden = category.value !== "issues";
     if (allAssignees) allAssignees.checked = false;
+    if (reviewFields) reviewFields.hidden = category.value !== "review";
+    for (const { input } of reviewOptions) input.checked = false;
     if (filters[0]) filters[0].input.disabled = false;
     invalidate();
+  }
+  function githubFilters() {
+    if (category.value === "issues" && allAssignees?.checked) return { user: "" };
+    const user = filters[0]?.input.value;
+    const values = user ? { user } : {};
+    if (category.value === "review") {
+      for (const { id, input } of reviewOptions) {
+        if (input.checked) values[id] = "true";
+      }
+    }
+    return values;
   }
   project.addEventListener("change", async () => {
     const previousSource = provider.value === "redmine" ? source.value : "";
@@ -186,7 +210,7 @@ export async function renderImports(region, projects, current, navigate) {
       source: selectedSource(),
       label_id: label.value || null,
       filters: provider.value === "redmine" ? redmine.values() : provider.value === "github"
-        ? (allAssignees?.checked && category.value === "issues" ? { user: "" } : filters[0]?.input.value ? { user: filters[0].input.value } : {})
+        ? githubFilters()
         : Object.fromEntries(filters.map((filter) => [filter.id, filter.input.value]))
     };
     previewButton.disabled = true;

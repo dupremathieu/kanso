@@ -60,6 +60,12 @@ constraints in this document remain in force.
 - Exclude team-only requests, even if the user belongs to that team.
 - No historical-review matching. A new request may make a PR eligible again,
   but an existing local card still prevents a second import or reopening.
+- **KANSO-50 amendment:** **No reviewer requested** also includes PRs with no
+  outstanding user or team review requests. **Review requested from others**
+  also includes PRs with an outstanding direct request to a user other than
+  the selected reviewer. Both are unchecked by default and can be used
+  independently or together. The existing state and author exclusions still
+  apply.
 
 ### PRs to follow
 

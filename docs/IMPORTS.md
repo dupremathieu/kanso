@@ -93,15 +93,22 @@ selects an assignee, requested reviewer, or author respectively.
 
 The screenshots use fictional repositories and fixture data.
 
-Issues are open issues, not PRs. Review candidates are open, non-draft PRs
-with an outstanding direct request for the selected user; the authenticated
-account's own PRs and team-only requests are excluded. Follow candidates are
-open PRs authored by the selected user, including drafts. The GitHub node ID
-deduplicates an item across repository renames and PR categories per Kanso
-project; the first category and local changes remain untouched. Import is
-manual and read-only: there is no sync, monitoring, notification, automatic
-transition, or GitHub write. Comments, reviews, attachments and Actions logs
-are not copied.
+Issues are open issues, not PRs. **PRs to review** includes open, non-draft PRs
+with an outstanding direct request for the selected user. Two checkboxes,
+unchecked by default, broaden the results: **No reviewer requested** adds PRs
+with no pending user or team review requests, and **Review requested from others**
+adds PRs with a pending request for an individual other than the selected user.
+You can select either or both. The authenticated account's own PRs and team-only
+requests are excluded.
+
+![GitHub review preview with both additional filters checked](screenshots/kanso-50/review-filters.png)
+
+Follow candidates are open PRs authored by the selected user, including drafts.
+The GitHub node ID deduplicates an item across repository renames and PR
+categories per Kanso project; the first category and local changes remain
+untouched. Import is manual and read-only: there is no sync, monitoring,
+notification, automatic transition, or GitHub write. Comments, reviews,
+attachments and Actions logs are not copied.
 
 New cards are titled with the GitHub record type and number: `Issue #547 - …`,
 `Review PR #1547 - …`, or `Follow PR #4756 - …`. The original title follows the
